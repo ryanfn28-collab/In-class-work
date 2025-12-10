@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Roller Coaster - Connect the Dots (Fixed)</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #f0f0f0;
+            user-select: none;
+        }
+        h1 { margin-bottom: 5px; }
+        p { margin-top: 0; color: #555; }
+
+        canvas {
+            background-color: white;
+            border: 2px solid #333;
+            cursor: crosshair;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        .controls {
+            margin-top: 10px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            background-color: #ff4757;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+        button.secondary { background-color: #2ed573; }
+        button:hover { opacity: 0.9; }
+
+        #color-controls {
+            display: flex;
+            gap: 5px;
+            margin-right: 20px;
+        }
+        .color-button {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            border: 3px solid transparent;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            transition: transform 0.1s;
+        }
+        .color-button:hover { transform: scale(1.1); }
+        .color-button.active { border-color: gold; transform: scale(1.1); }
+    </style>
+</head>
+<body>
+    <h1>Build Your Track</h1>
+    <p>Left Click to place points. Right Click to finish the current line.</p>
+
+    <div class="controls">
+        <div id="color-controls"></div>
+
+        <button id="start-button" class="secondary" onclick="startGame()">Start Coaster!</button>
+        <button onclick="stopLine()">Stop Current Line</button>
+        <button onclick="resetCanvas()">Clear All</button>
+    </div>
+
+    <canvas id="gameCanvas" width="800" height="500"></canvas>
+
+<script>
+/* -----------------------
+   CONFIG & GLOBAL STATE
+   ----------------------- */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const colorControls = document.getElementById('color-controls');
+
+const BALL_RADIUS = 10;
+const GRAVITY = 0.5;
+
+// Game State
+let gameState = 'drawing';   // 'drawing' or 'running'
+let ballVisible = false;     // true after Start pressed
+
+// Ball
+let ball = {
+    x: 50, y: 50,
+    vx: 0, vy: 0,
+    onTrack: false,
+    activeTrack: null
+};
+
+// Tracks
+let allTracks = [];          // array of { points: [{x,y}], color: key, effect: '...' }
+let currentTrack = { points: [] }; // in-progress track object
+let currentTrackColor = 'black';
+const TRACK_ATTRIBUTES = {
+    'black': { color: 'black', effect: 'normal' },
+    'purple': { color: '#8e44ad', effect: 'accelerate' },
+};
+
+/* -----------------------
+   UTILITIES
+   ----------------------- */
+function getMousePos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
+function distanceSq(p1, p2) {
+    return (p1.x - p2.x) ** 2 + (p1.y - p2.y) ** 2;
+}
+
+/* -----------------------
+   DRAW HELPERS
+   ----------------------- */
+function drawDot(x, y, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.fill();
+}
+function drawLine(p1, p2, color) {
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+}
+function drawBall() {
+    ctx.fillStyle = '#1e90ff';
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, BALL_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function redrawAllTracks() {
+    // Note: this clears the canvas — call before any draw calls
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    for (const track of allTracks) {
+        const color = TRACK_ATTRIBUTES[track.color].color;
+        for (let i = 0; i < track.points.length; i++) {
+            const p = track.points[i];
+            drawDot(p.x, p.y, color);
+            if (i > 0) drawLine(track.points[i-1], p, color);
+        }
+    }
+}
+
+/* -----------------------
+   UI / Controls
+   ----------------------- */
+function setupColorControls() {
+    colorControls.innerHTML = '';
+    for (const [key, attr] of Object.entries(TRACK_ATTRIBUTES)) {
+        const btn = document.createElement('div');
+        btn.className = 'color-button';
+        btn.style.backgroundColor = attr.color;
+        btn.dataset.colorKey = key;
+        btn.title = `${key} (${attr.effect})`;
+        btn.onclick = () => setCurrentColor(key);
+        colorControls.appendChild(btn);
+    }
+    setCurrentColor(currentTrackColor);
+}
+function setCurrentColor(key) {
+    currentTrackColor = key;
+    document.querySelectorAll('.color-button').forEach(b => {
+        b.classList.toggle('active', b.dataset.colorKey === key);
+    });
+}
+
+/* -----------------------
+   LINE CONTROL
+   ----------------------- */
+function stopLine(forceSave = false) {
+    // Only allow saving the current track when we're in drawing mode,
+    // unless forceSave is true (used by startGame to save what user was drawing).
+    if (!forceSave && gameState !== 'drawing') return;
+
+    if (currentTrack && currentTrack.points && currentTrack.points.length > 1) {
+        // Ensure the track has a color/effect
+        currentTrack.color = currentTrack.color || currentTrackColor;
+        currentTrack.effect = currentTrack.effect || TRACK_ATTRIBUTES[currentTrack.color].effect;
+        allTracks.push(currentTrack);
+    }
+    currentTrack = { points: [] }; // reset for next in-progress line
+}
+
+/* -----------------------
+   START / RESET
+   ----------------------- */
+function startGame() {
+    if (gameState === 'running') return;
+
+    // Save any current drawn line so the ball can interact with it
+    stopLine(true);
+
+    gameState = 'running';
+    ballVisible = true;
+    document.getElementById('start-button').disabled = true;
+
+    // Reset ball
+    ball.x = 50;
+    ball.y = 50;
+    ball.vx = 0;
+    ball.vy = 0;
+    ball.onTrack = false;
+    ball.activeTrack = null;
+}
+
+function resetCanvas() {
+    allTracks = [];
+    currentTrack = { points: [] };
+    redrawAllTracks();
+    gameState = 'drawing';
+    ballVisible = false;
+    document.getElementById('start-button').disabled = false;
+}
+
+/* -----------------------
+   PHYSICS & COLLISION
+   ----------------------- */
+function checkTrackCollision() {
+    // squared threshold for collision detection
+    const checkRadiusSq = (BALL_RADIUS + 0.5) ** 2; // small margin
+
+    // Iterate all tracks & segments
+    for (const track of allTracks) {
+        for (let i = 0; i < track.points.length - 1; i++) {
+            const p1 = track.points[i];
+            const p2 = track.points[i+1];
+
+            // Track vector and ball vector relative to p1
+            const trackVec = { x: p2.x - p1.x, y: p2.y - p1.y };
+            const ballVec = { x: ball.x - p1.x, y: ball.y - p1.y };
+
+            const trackLengthSq = distanceSq(p1, p2);
+            if (trackLengthSq === 0) continue;
+
+            // Project ball onto segment (t from 0..1)
+            let t = (ballVec.x * trackVec.x + ballVec.y * trackVec.y) / trackLengthSq;
+            t = Math.max(0, Math.min(1, t));
+
+            const closestPoint = { x: p1.x + t * trackVec.x, y: p1.y + t * trackVec.y };
+
+            const distSq = distanceSq(ball, closestPoint);
+
+            if (distSq < checkRadiusSq) {
+                const dist = Math.sqrt(distSq);
+
+                // --- IMPORTANT: avoid unstable normals near endpoints ---
+                // If the closest point is essentially an endpoint and the ball center
+                // is almost exactly overlapping the endpoint, skip this collision.
+                // This prevents huge normal vectors and "slingshot" U-turns.
+                const MIN_DIST = 0.6; // pixels
+                if (dist < MIN_DIST) {
+                    // If the closest point lies at an endpoint (t===0 or t===1),
+                    // skip this very-close collision so the ball doesn't snap across.
+                    if (t === 0 || t === 1) continue;
+                    // If it's in the middle but extremely close, we still skip to avoid instability.
+                    if (dist < MIN_DIST) continue;
+                }
+
+                // Compute normal (safe since dist >= small threshold)
+                const normalX = (ball.x - closestPoint.x) / (dist || 1);
+                const normalY = (ball.y - closestPoint.y) / (dist || 1);
+
+                // Small penetration correction so the ball sits above the track
+                const overlap = Math.max(0, BALL_RADIUS - dist + 0.001);
+                ball.x += normalX * overlap;
+                ball.y += normalY * overlap;
+
+                // Tangent (direction along the track)
+                const tangentX = -normalY;
+                const tangentY = normalX;
+
+                // Project current velocity onto tangent
+                let velocityTangent = ball.vx * tangentX + ball.vy * tangentY;
+
+                // Gravity component along the track (using sin of angle)
+                const sinTheta = trackVec.y / Math.sqrt(trackLengthSq);
+                const gravityAlongTrack = GRAVITY * sinTheta;
+
+                // Optional track-specific acceleration/booster
+                let accelerationEffect = 0;
+                if (track.effect === 'accelerate') accelerationEffect = 0.3;
+
+                // Update tangent velocity with gravity + acceleration
+                velocityTangent += gravityAlongTrack + accelerationEffect;
+
+                // Reconstruct velocity vector from tangent component
+                ball.vx = velocityTangent * tangentX * 0.99;
+                ball.vy = velocityTangent * tangentY * 0.99;
+
+                ball.onTrack = true;
+                ball.activeTrack = track;
+                return; // handled one collision this frame
+            }
+        }
+    }
+
+    // If we reach here, no collision
+    ball.onTrack = false;
+    ball.activeTrack = null;
+}
+
+function updateBallPosition() {
+    // Gravity always applies (will be projected onto track when onTrack)
+    ball.vy += GRAVITY;
+
+    // Integrate position
+    ball.x += ball.vx;
+    ball.y += ball.vy;
+
+    // Collision with tracks (and response)
+    checkTrackCollision();
+
+    // Floor collision
+    if (ball.y + BALL_RADIUS > canvas.height) {
+        ball.y = canvas.height - BALL_RADIUS;
+        ball.vy = 0;
+        ball.vx *= 0.8;
+        ball.onTrack = false;
+    }
+
+    // Keep ball from running off-canvas horizontally
+    if (ball.x - BALL_RADIUS < 0) {
+        ball.x = BALL_RADIUS;
+        ball.vx = Math.abs(ball.vx) * 0.5;
+    } else if (ball.x + BALL_RADIUS > canvas.width) {
+        ball.x = canvas.width - BALL_RADIUS;
+        ball.vx = -Math.abs(ball.vx) * 0.5;
+    }
+}
+
+/* -----------------------
+   MAIN LOOP + RENDER
+   ----------------------- */
+function drawCurrentTrack() {
+    // Draw the in-progress track (even if not yet saved to allTracks)
+    if (currentTrack && currentTrack.points && currentTrack.points.length > 0) {
+        const colorKey = currentTrack.color || currentTrackColor;
+        const color = TRACK_ATTRIBUTES[colorKey].color;
+        for (let i = 0; i < currentTrack.points.length; i++) {
+            const p = currentTrack.points[i];
+            drawDot(p.x, p.y, color);
+            if (i > 0) drawLine(currentTrack.points[i-1], p, color);
+        }
+    }
+}
+
+function gameLoop() {
+    // Redraw saved tracks and the in-progress track
+    redrawAllTracks();
+    drawCurrentTrack();
+
+    // Physics step if running
+    if (gameState === 'running') updateBallPosition();
+
+    // Draw ball when visible
+    if (ballVisible) drawBall();
+
+    requestAnimationFrame(gameLoop);
+}
+
+/* -----------------------
+   INPUT HANDLERS
+   ----------------------- */
+canvas.addEventListener('mousedown', (e) => {
+    // Do not allow drawing while the ball is visible / ride is running
+    if (ballVisible) return;
+
+    // Right-click finishes the current line
+    if (e.button === 2) {
+        stopLine();
+        return;
+    }
+
+    // Left-click: add a point to the current track
+    const pos = getMousePos(e);
+
+    if (!currentTrack || !currentTrack.points) {
+        currentTrack = { points: [], color: currentTrackColor, effect: TRACK_ATTRIBUTES[currentTrackColor].effect };
+    }
+
+    // If this is the first point, ensure color/effect is set
+    if (!currentTrack.color) {
+        currentTrack.color = currentTrackColor;
+        currentTrack.effect = TRACK_ATTRIBUTES[currentTrackColor].effect;
+    }
+
+    currentTrack.points.push(pos);
+
+    // Immediate feedback draw (main loop will redraw next frame)
+    const color = TRACK_ATTRIBUTES[currentTrack.color].color;
+    drawDot(pos.x, pos.y, color);
+    if (currentTrack.points.length > 1) {
+        drawLine(currentTrack.points[currentTrack.points.length - 2], pos, color);
+    }
+});
+
+// Prevent default context menu on canvas (so right-click works)
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+/* -----------------------
+   STARTUP
+   ----------------------- */
+setupColorControls();
+redrawAllTracks();
+gameLoop();
+</script>
+</body>
+</html>

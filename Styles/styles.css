@@ -1,0 +1,70 @@
+ body{
+     background-color: rgb(48, 147, 235);
+
+ }
+
+ h1{
+        color:beige;
+        text-align: center;
+        font-weight: bold;
+ }
+ h2{
+        color:antiquewhite;
+        text-align: left;
+        font-weight: italic;
+        text-decoration: underline;
+ }
+
+ p{
+    font-family: 'Arial Black', Gadget, sans-serif;
+ }
+
+ .common{
+       background-color: grey;
+       border: 2px solid white;
+       position:absolute;
+ }
+
+ .header{
+        top:5px;
+        left:15px;
+        right:25px;
+        height: 100px;
+ }
+ .left{
+              top:120px;
+              left:15px;
+              bottom:15px;
+              width: 150px;
+ }
+ .main{
+              top:120px;
+              left:180px;
+              right:180px;
+              height: fit-content;
+              padding-left: 40px;
+              padding-right: 40px;
+              padding-bottom: 40px;
+ }
+ .right{
+              top:120px;
+              right: 15px;
+              bottom:15px;
+              width: 150px;
+ }
+ .footer{
+              left:15px;
+              right:25px;
+              bottom:5px;
+              height: 25px;
+              position: fixed;
+              z-index:1;
+ }
+
+
+ .redtext{
+              color:red;
+ }
+ .purpletext{
+              color:purple;
+ }

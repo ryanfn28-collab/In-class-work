@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Monkey Jungle Snake</title>
+<style>
+  body {
+    margin: 0;
+    background: linear-gradient(#145c2e, #0b3b1d);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    font-family: Arial, sans-serif;
+    color: #ffe6a7;
+  }
+  #gameCanvas {
+    border: 6px solid #704214;
+    background: url('https://i.imgur.com/7G1X5PO.jpeg'); /* jungle texture */
+    background-size: cover;
+  }
+  #scoreBox {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 24px;
+  }
+  .laser {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    top: 0;
+    left: 0;
+    background: rgba(255,0,0,0.4);
+    animation: flash 0.3s ease;
+    pointer-events: none;
+  }
+  @keyframes flash {
+    from {opacity: 1;}
+    to {opacity: 0;}
+  }
+</style>
+</head>
+<body>
+<div id="scoreBox">Score: 0 | Highscore: 0</div>
+<canvas id="gameCanvas" width="400" height="400"></canvas>
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreBox = document.getElementById('scoreBox');
+
+let gridSize = 20;
+let snake = [{x:10,y:10}];
+let dx = 1, dy = 0;
+let food = {x:5,y:5};
+let score = 0;
+let highscore = 0;
+let inputQueue = [];
+
+function draw() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // draw food as monkey head
+  drawMonkey(food.x, food.y, 1, true);
+
+  // draw snake monkeys tail scaled
+  snake.forEach((segment, index) => {
+    const scale = 1 - index * 0.05;
+    drawMonkey(segment.x, segment.y, Math.max(scale,0.3), index === 0);
+  });
+}
+
+function drawMonkey(x, y, scale, head=false) {
+  const size = gridSize * scale;
+  const px = x * gridSize + (gridSize-size)/2;
+  const py = y * gridSize + (gridSize-size)/2;
+  ctx.fillStyle = head ? '#ffcd6b' : '#c69c6d';
+  ctx.beginPath();
+  ctx.arc(px+size/2, py+size/2, size/2, 0, Math.PI*2);
+  ctx.fill();
+}
+
+function update() {
+  if (inputQueue.length) {
+    const next = inputQueue.shift();
+    const {nx, ny} = next;
+    if (nx !== -dx || ny !== -dy) {
+      dx = nx; dy = ny;
+    }
+  }
+
+  const head = {x: snake[0].x + dx, y: snake[0].y + dy};
+
+  if (head.x<0 || head.y<0 || head.x>=canvas.width/gridSize || head.y>=canvas.height/gridSize || snake.some(s=>s.x===head.x && s.y===head.y)) {
+    reset();
+    return;
+  }
+
+  snake.unshift(head);
+
+  if (head.x===food.x && head.y===food.y) {
+    score++;
+    if(score>highscore){
+      highscore = score;
+      flashLaser();
+    }
+    placeFood();
+  } else {
+    snake.pop();
+  }
+  draw();
+  scoreBox.textContent=`Score: ${score} | Highscore: ${highscore}`;
+}
+
+function flashLaser() {
+  const laser = document.createElement('div');
+  laser.className='laser';
+  document.body.appendChild(laser);
+  setTimeout(()=>laser.remove(),300);
+}
+
+function placeFood() {
+  food = {
+    x: Math.floor(Math.random()* (canvas.width/gridSize)),
+    y: Math.floor(Math.random()* (canvas.height/gridSize))
+  };
+}
+
+function reset() {
+  snake = [{x:10,y:10}];
+  dx=1; dy=0;
+  score=0;
+  placeFood();
+}
+
+window.addEventListener('keydown', e => {
+  const map = {ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
+  if(map[e.key]){
+    inputQueue.push({nx:map[e.key][0], ny:map[e.key][1]});
+  }
+});
+
+setInterval(update, 120);
+</script>
+</body>
+</html>
